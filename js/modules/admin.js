@@ -1,3 +1,4 @@
+import { buildNotificationsFeed } from './notifications.js';
 import { createIsolatedClient, supabaseClient } from '../config/supabase.js';
 import { state } from '../state/store.js';
 import {
