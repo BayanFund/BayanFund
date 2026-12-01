@@ -10,6 +10,16 @@ import {
     showToast
 } from '../utils/helpers.js';
 import { fetchAllPortalData, getLoansForMember, getProfileById } from '../services/dataService.js';
+import { buildNotificationsFeed } from './notifications.js';
+
+function generateRefNumber(prefix = 'INV') {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    return `${prefix}-${y}${m}${d}-${rand}`;
+}
 
 export function switchInvestorTab(tab) {
     ['portfolio', 'savings', 'loan'].forEach(t => {
@@ -65,20 +75,44 @@ export function calculateInvestorLoanPreview() {
     }
 }
 
+export function toggleInvestorDepositRefField() {
+    const methodEl = document.getElementById('inv-deposit-method');
+    const refInput = document.getElementById('inv-deposit-ref');
+    if (!methodEl || !refInput) return;
+
+    const method = methodEl.value;
+    if (method === 'Cash') {
+        refInput.placeholder = 'Optional notes (Auto-generates INV- Ref#)';
+        refInput.required = false;
+    } else {
+        refInput.placeholder = `e.g., ${method} Ref #123456789`;
+        refInput.required = true;
+    }
+}
+
 export async function submitInvestmentDeposit(event) {
     event.preventDefault();
     const amount = Number(document.getElementById('inv-deposit-amount').value) || 0;
-    const ref = document.getElementById('inv-deposit-ref').value.trim();
+    const method = document.getElementById('inv-deposit-method')?.value || 'GCash';
+    const rawRef = document.getElementById('inv-deposit-ref').value.trim();
 
     if (amount < 1000) {
         showToast('Minimum investment capital is ₱1,000.00.', 'error');
         return;
     }
+    if (method !== 'Cash' && !rawRef) {
+        showToast(`Please enter your ${method} reference number.`, 'error');
+        return;
+    }
+
+    const autoRef = generateRefNumber('INV');
+    const finalRef = rawRef ? `${autoRef} • ${method} • ${rawRef}` : `${autoRef} • Cash Handover`;
 
     const { error } = await supabaseClient.from('investments').insert([{
         user_id: state.currentProfile.id,
         amount,
-        reference_no: ref,
+        payment_method: method,
+        reference_no: finalRef,
         status: 'pending',
         months_credited: 0
     }]);
@@ -90,9 +124,11 @@ export async function submitInvestmentDeposit(event) {
     }
 
     event.target.reset();
-    showToast('Investment capital submitted for Administrator approval.', 'success');
+    toggleInvestorDepositRefField();
+    showToast(`Investment capital submitted (${autoRef}) for Administrator approval.`, 'success');
     await fetchAllPortalData();
     renderInvestorDashboard();
+    buildNotificationsFeed();
 }
 
 export async function processInvestorAutoYieldForUser(userId) {
@@ -169,6 +205,7 @@ export function renderInvestorDashboard() {
     const savingsWallet = Number(profile.savings_balance) || 0;
 
     const myLoans = getLoansForMember(profile);
+    const myLoanPayments = (state.allLoanPayments || []).filter(p => p.user_id === profile.id);
     const activeBal = myLoans.filter(l => l.status === 'active').reduce((s, l) => s + (Number(l.remaining_balance) || 0), 0);
     const availLimit = Math.max(0, (Number(profile.max_loan_limit) || 0) - activeBal);
 
@@ -195,6 +232,7 @@ export function renderInvestorDashboard() {
                 <td class="py-3 px-2 text-xs">
                     <div class="font-bold text-slate-800">Start: ${formatDate(effDate)}</div>
                     <div class="text-amber-700 font-semibold">Unlocks: ${formatDate(unlockDate)}</div>
+                    ${inv.reference_no ? `<div class="text-[11px] font-mono text-slate-500 mt-0.5">${escapeHTML(inv.reference_no)}</div>` : ''}
                 </td>
                 <td class="py-3 px-2 font-extrabold text-slate-900">${formatPHP(inv.amount)}</td>
                 <td class="py-3 px-2 font-bold text-emerald-600">+${formatPHP((Number(inv.amount) || 0) * 0.01)}/mo</td>
@@ -204,19 +242,25 @@ export function renderInvestorDashboard() {
         `;
     }).join('') : `<tr><td colspan="5" class="py-6 text-center text-xs text-slate-400">No investment tranches yet.</td></tr>`;
 
-    // Investor Savings Ledger
+    // Investor Savings Ledger (with Ref # & View QR)
     const myDeps = state.allSavingsDeposits.filter(d => d.user_id === profile.id).map(d => ({
+        id: d.id,
         date: d.created_at,
+        refNo: d.reference_no || '',
         activity: d.payment_method || 'Yield Credit',
         details: d.reference_no || '—',
+        qrUrl: null,
         amount: `+${formatPHP(d.amount)}`,
         color: 'text-emerald-600',
         status: d.status
     }));
     const myWits = state.allSavingsWithdrawals.filter(w => w.user_id === profile.id).map(w => ({
+        id: w.id,
         date: w.created_at,
-        activity: `Withdraw (${w.payout_method})`,
+        refNo: w.reference_no || '',
+        activity: `Withdraw (${w.payout_method || 'Cash Pickup'})`,
         details: w.account_details || '—',
+        qrUrl: w.qr_code_url || null,
         amount: `-${formatPHP(w.amount)}`,
         color: 'text-rose-600',
         status: w.status
@@ -225,17 +269,32 @@ export function renderInvestorDashboard() {
 
     document.getElementById('inv-savings-ledger-tbody').innerHTML = combinedLedger.length ? combinedLedger.map(row => `
         <tr class="hover:bg-slate-50">
-            <td class="py-3 px-2 text-xs text-slate-500">${formatDate(row.date)}</td>
+            <td class="py-3 px-2">
+                <div class="text-xs text-slate-500">${formatDate(row.date)}</div>
+                ${row.refNo ? `<div class="text-[11px] font-mono font-bold text-slate-700">${escapeHTML(row.refNo)}</div>` : ''}
+            </td>
             <td class="py-3 px-2 font-bold text-slate-800 text-xs">${escapeHTML(row.activity)}</td>
-            <td class="py-3 px-2 text-xs text-slate-600">${escapeHTML(row.details)}</td>
+            <td class="py-3 px-2 text-xs text-slate-600">
+                <div>${escapeHTML(row.details)}</div>
+                ${row.qrUrl ? `<button type="button" onclick="openQRViewerModal('${row.id}')" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold border border-sky-200 transition"><i class="fa-solid fa-qrcode"></i> View QR</button>` : ''}
+            </td>
             <td class="py-3 px-2 font-extrabold ${row.color}">${row.amount}</td>
             <td class="py-3 px-2 text-right">${getStatusBadge(row.status)}</td>
         </tr>
     `).join('') : `<tr><td colspan="5" class="py-6 text-center text-xs text-slate-400">No savings wallet activity yet.</td></tr>`;
 
-    // Investor Personal Loans
+    // Investor Personal Loans (with Pay Due Action)
     document.getElementById('inv-loans-tbody').innerHTML = myLoans.length ? myLoans.map(l => {
         const meta = parseLoanMeta(l);
+        const hasPendingPayment = myLoanPayments.some(p => p.loan_id === l.id && p.status === 'pending');
+
+        let actionHtml = `<span class="text-[11px] text-slate-400">—</span>`;
+        if (l.status === 'active' && (Number(l.remaining_balance) || 0) > 0) {
+            actionHtml = hasPendingPayment
+                ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200"><i class="fa-solid fa-clock"></i> Verifying</span>`
+                : `<button onclick="openClientPayLoanModal('${l.id}')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"><i class="fa-solid fa-peso-sign"></i> Pay Due</button>`;
+        }
+
         return `
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2">
@@ -245,8 +304,9 @@ export function renderInvestorDashboard() {
                 <td class="py-3 px-2 font-bold text-slate-900">${formatPHP(l.amount)}</td>
                 <td class="py-3 px-2 font-extrabold text-rose-600">${formatPHP(l.remaining_balance)}</td>
                 <td class="py-3 px-2 text-xs text-slate-600">${l.due_date ? formatDate(l.due_date) : 'Pending'}</td>
-                <td class="py-3 px-2 text-right">${getStatusBadge(l.status)}</td>
+                <td class="py-3 px-2">${getStatusBadge(l.status)}</td>
+                <td class="py-3 px-2 text-right">${actionHtml}</td>
             </tr>
         `;
-    }).join('') : `<tr><td colspan="5" class="py-6 text-center text-xs text-slate-400">No personal loans found.</td></tr>`;
+    }).join('') : `<tr><td colspan="6" class="py-6 text-center text-xs text-slate-400">No personal loans found.</td></tr>`;
 }
