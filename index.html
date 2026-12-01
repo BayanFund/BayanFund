@@ -1769,7 +1769,55 @@
             </div>
         </div>
     </div>
+<!-- MODAL 11: EDIT INVESTOR CAPITAL / TRANCHE (ADMIN) -->
+    <div id="edit-investment-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 class="text-lg font-extrabold text-slate-900"><i class="fa-solid fa-pen-to-square text-indigo-600 mr-2"></i>Edit Investment Amount</h3>
+                <button onclick="closeModal('edit-investment-modal')" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
 
+            <form onsubmit="saveInvestmentEdits(event)" class="mt-4 space-y-3.5">
+                <input type="hidden" id="ei-id">
+                <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                    <span class="text-slate-400 block">Investor</span>
+                    <strong id="ei-investor-name" class="text-slate-900 text-sm">—</strong>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Investment Amount (₱)</label>
+                    <input type="number" id="ei-amount" min="1" step="0.01" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-black text-slate-900">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Reference / Notes</label>
+                    <input type="text" id="ei-ref" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Effective Date</label>
+                        <input type="date" id="ei-approved-at" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Status</label>
+                        <select id="ei-status" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold bg-white">
+                            <option value="pending">Pending</option>
+                            <option value="active">Active (Locked 1-Yr)</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('edit-investment-modal')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Cancel</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md">Save Investment</button>
+                </div>
+            </form>
+        </div>
+    </div>
     <!-- =====================================================================
          MODULAR APPLICATION ENTRY POINT
     ====================================================================== -->
