@@ -15,19 +15,25 @@ import {
 import {
     calculateAmortizedPreview,
     calculateBalloonPreview,
+    openClientPayLoanModal,
+    openQRViewerModal,
+    previewWithdrawalQR,
     proceedToLoanForm,
+    submitClientLoanPayment,
     submitFinalLoanApplication,
     submitSavingsDeposit,
     submitSavingsWithdrawal,
     switchSavingsSubTab,
     switchUserDashboardTab,
-    toggleSavingsRefField
+    toggleSavingsRefField,
+    updateClientPayDefaults
 } from './modules/borrower.js';
 import {
     calculateInvestorLoanPreview,
     processAllInvestorAutoYields,
     submitInvestmentDeposit,
     switchInvestorTab,
+    toggleInvestorDepositRefField,
     toggleInvestorLoanType
 } from './modules/investor.js';
 import {
@@ -78,14 +84,20 @@ Object.assign(window, {
     switchUserDashboardTab,
     switchSavingsSubTab,
     toggleSavingsRefField,
+    previewWithdrawalQR,
+    openQRViewerModal,
     calculateBalloonPreview,
     calculateAmortizedPreview,
     proceedToLoanForm,
     submitFinalLoanApplication,
+    openClientPayLoanModal,
+    updateClientPayDefaults,
+    submitClientLoanPayment,
     submitSavingsDeposit,
     submitSavingsWithdrawal,
     // Investor
     switchInvestorTab,
+    toggleInvestorDepositRefField,
     toggleInvestorLoanType,
     calculateInvestorLoanPreview,
     submitInvestmentDeposit,
