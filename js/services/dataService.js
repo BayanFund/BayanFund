@@ -25,10 +25,21 @@ export async function fetchAllPortalData() {
     state.allLoans = loanRes.data || [];
     state.allSavingsDeposits = savDepRes.data || [];
     state.allSavingsWithdrawals = savWithRes.data || [];
-    state.allInvestments = invRes.data || [];
+    state.allInvestments = (invRes.data || []).map(inv => ({
+        ...inv,
+        user_id: inv.user_id || inv.investor_id,
+        status: (inv.status || 'pending').toLowerCase()
+    }));
     state.allCashflow = cfRes.data || [];
 
     await autoRecoverMissingProfiles();
+
+    if (state.currentUser) {
+        const freshProfile = state.allProfiles.find(
+            p => String(p.id) === String(state.currentUser.id)
+        );
+        if (freshProfile) state.currentProfile = freshProfile;
+    }
 }
 
 export async function autoRecoverMissingProfiles() {
@@ -82,9 +93,9 @@ export async function autoRecoverMissingProfiles() {
 }
 
 export function getProfileById(userId) {
-    return state.allProfiles.find(p => p.id === userId) || {
+    return state.allProfiles.find(p => String(p.id) === String(userId)) || {
         id: userId,
-        full_name: userId ? `Member (${userId.slice(0, 6)})` : 'Unknown Member',
+        full_name: userId ? `Member (${String(userId).slice(0, 6)})` : 'Unknown Member',
         email: '',
         role: 'user',
         credit_score: 650,
