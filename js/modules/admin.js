@@ -1402,8 +1402,7 @@ export async function saveMemberEdits(event) {
     event.preventDefault();
     const id = document.getElementById('em-id').value;
     const newCapital = Number(document.getElementById('em-capital').value) || 0;
-    const payload = {
-        id,
+    const updates = {
         full_name: document.getElementById('em-name').value.trim(),
         role: document.getElementById('em-role').value,
         credit_score: Number(document.getElementById('em-score').value) || 650,
@@ -1412,7 +1411,11 @@ export async function saveMemberEdits(event) {
         invested_capital: newCapital
     };
 
-    const { error } = await supabaseClient.from('profiles').upsert([payload]);
+    const { error } = await supabaseClient
+        .from('profiles')
+        .update(updates)
+        .eq('id', id);
+
     if (error) {
         console.error('[admin:saveMemberEdits]', error);
         showToast(`Failed to update member: ${error.message}`, 'error');
