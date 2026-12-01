@@ -5,9 +5,10 @@ import { parseLoanMeta } from '../utils/helpers.js';
 export async function fetchAllPortalData() {
     if (!supabaseClient) return;
 
-    const [profRes, loanRes, savDepRes, savWithRes, invRes, cfRes] = await Promise.all([
+    const [profRes, loanRes, loanPayRes, savDepRes, savWithRes, invRes, cfRes] = await Promise.all([
         supabaseClient.from('profiles').select('*').order('full_name', { ascending: true }),
         supabaseClient.from('loans').select('*').order('created_at', { ascending: false }),
+        supabaseClient.from('loan_payments').select('*').order('created_at', { ascending: false }),
         supabaseClient.from('savings_deposits').select('*').order('created_at', { ascending: false }),
         supabaseClient.from('savings_withdrawals').select('*').order('created_at', { ascending: false }),
         supabaseClient.from('investments').select('*').order('created_at', { ascending: false }),
@@ -16,6 +17,7 @@ export async function fetchAllPortalData() {
 
     if (profRes.error) console.error('[dataService:profiles]', profRes.error);
     if (loanRes.error) console.error('[dataService:loans]', loanRes.error);
+    if (loanPayRes.error) console.error('[dataService:loan_payments]', loanPayRes.error);
     if (savDepRes.error) console.error('[dataService:savings_deposits]', savDepRes.error);
     if (savWithRes.error) console.error('[dataService:savings_withdrawals]', savWithRes.error);
     if (invRes.error) console.error('[dataService:investments]', invRes.error);
@@ -23,6 +25,7 @@ export async function fetchAllPortalData() {
 
     state.allProfiles = profRes.data || [];
     state.allLoans = loanRes.data || [];
+    state.allLoanPayments = loanPayRes.data || [];
     state.allSavingsDeposits = savDepRes.data || [];
     state.allSavingsWithdrawals = savWithRes.data || [];
     state.allInvestments = (invRes.data || []).map(inv => ({
@@ -41,7 +44,6 @@ export async function fetchAllPortalData() {
         if (freshProfile) state.currentProfile = freshProfile;
     }
 }
-
 export async function autoRecoverMissingProfiles() {
     const knownIds = new Set(state.allProfiles.map(p => p.id));
     const orphanMap = new Map();
