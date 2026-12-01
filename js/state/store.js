@@ -3,6 +3,7 @@ export const state = {
     currentProfile: null,
     allProfiles: [],
     allLoans: [],
+    allLoanPayments: [],
     allSavingsDeposits: [],
     allSavingsWithdrawals: [],
     allInvestments: [],
