@@ -200,6 +200,7 @@ export function renderAdminDashboard() {
     const totalMemberSavings = state.allProfiles.reduce((s, p) => s + (Number(p.savings_balance) || 0), 0);
 
     const pendingLoans = state.allLoans.filter(l => normStatus(l.status) === 'pending').length;
+    const pendingLoanPayments = (state.allLoanPayments || []).filter(p => normStatus(p.status) === 'pending').length;
     const pendingSav = state.allSavingsDeposits.filter(d => normStatus(d.status) === 'pending').length +
                        state.allSavingsWithdrawals.filter(w => normStatus(w.status) === 'pending').length;
     const pendingInv = state.allInvestments.filter(i => normStatus(i.status) === 'pending').length;
@@ -207,10 +208,10 @@ export function renderAdminDashboard() {
     document.getElementById('admin-kpi-net-cash').textContent = formatPHP(metrics.netLiquidCash);
     document.getElementById('admin-kpi-disbursed').textContent = formatPHP(activePrincipalOut);
     document.getElementById('admin-kpi-savings').textContent = formatPHP(totalMemberSavings);
-    document.getElementById('admin-kpi-pending-total').textContent = pendingLoans + pendingSav + pendingInv;
+    document.getElementById('admin-kpi-pending-total').textContent = pendingLoans + pendingLoanPayments + pendingSav + pendingInv;
 
     document.getElementById('admin-kpi-members').textContent = state.allProfiles.length;
-    document.getElementById('admin-badge-loans').textContent = pendingLoans;
+    document.getElementById('admin-badge-loans').textContent = pendingLoans + pendingLoanPayments;
     document.getElementById('admin-badge-savings').textContent = pendingSav;
     document.getElementById('admin-badge-deposits').textContent = pendingInv;
 
@@ -633,15 +634,21 @@ export function renderAdminTables() {
         `;
     }).join('') : `<tr><td colspan="6" class="py-6 text-center text-xs text-slate-400">No savings deposit requests.</td></tr>`;
 
-    // 4. Savings Withdrawals
+    // 4. Savings Withdrawals (with Ref# & View QR)
     document.getElementById('admin-savings-withdrawals-tbody').innerHTML = state.allSavingsWithdrawals.length ? state.allSavingsWithdrawals.map(w => {
         const prof = getProfileById(w.user_id);
         const s = normStatus(w.status);
         return `
             <tr class="hover:bg-slate-50">
-                <td class="py-3 px-2 text-xs text-slate-500">${formatDate(w.created_at)}</td>
+                <td class="py-3 px-2">
+                    <div class="text-xs text-slate-500">${formatDate(w.created_at)}</div>
+                    ${w.reference_no ? `<div class="text-[11px] font-mono font-bold text-slate-700">${escapeHTML(w.reference_no)}</div>` : ''}
+                </td>
                 <td class="py-3 px-2 font-bold text-slate-900">${escapeHTML(prof.full_name)}</td>
-                <td class="py-3 px-2 text-xs text-slate-600">${escapeHTML(w.payout_method)} • ${escapeHTML(w.account_details || '—')}</td>
+                <td class="py-3 px-2 text-xs text-slate-600">
+                    <div>${escapeHTML(w.payout_method)} • ${escapeHTML(w.account_details || '—')}</div>
+                    ${w.qr_code_url ? `<button type="button" onclick="openQRViewerModal('${w.id}')" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold border border-sky-200 transition"><i class="fa-solid fa-qrcode"></i> View QR</button>` : ''}
+                </td>
                 <td class="py-3 px-2 text-right font-extrabold text-amber-700">${formatPHP(w.amount)}</td>
                 <td class="py-3 px-2">${getStatusBadge(s)}</td>
                 <td class="py-3 px-2 text-right whitespace-nowrap space-x-1">
@@ -679,6 +686,37 @@ export function renderAdminTables() {
             </tr>
         `;
     }).join('') : `<tr><td colspan="7" class="py-6 text-center text-xs text-slate-400">No investment deposits yet.</td></tr>`;
+
+    // 6. Member Submitted Loan Payments
+    const payReqTbody = document.getElementById('admin-loan-payments-tbody');
+    if (payReqTbody) {
+        const payments = state.allLoanPayments || [];
+        payReqTbody.innerHTML = payments.length ? payments.map(p => {
+            const prof = getProfileById(p.user_id);
+            const s = normStatus(p.status);
+            return `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-3 px-2">
+                        <div class="text-xs text-slate-500">${formatDate(p.created_at)}</div>
+                        <div class="text-[11px] font-mono font-bold text-slate-700">${escapeHTML(p.reference_no || '—')}</div>
+                    </td>
+                    <td class="py-3 px-2 font-bold text-slate-900">${escapeHTML(prof.full_name)}</td>
+                    <td class="py-3 px-2 text-xs text-slate-600">
+                        <div class="font-semibold text-slate-800">${escapeHTML(p.payment_method || 'Cash')} • ${escapeHTML(p.payment_kind || 'installment')}</div>
+                        ${p.notes ? `<div class="text-[11px] text-slate-400">${escapeHTML(p.notes)}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-2 text-right font-extrabold text-emerald-700">${formatPHP(p.amount)}</td>
+                    <td class="py-3 px-2">${getStatusBadge(s)}</td>
+                    <td class="py-3 px-2 text-right whitespace-nowrap space-x-1">
+                        ${s === 'pending' ? `
+                            <button onclick="approveLoanPayment('${p.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve & Post</button>
+                            <button onclick="rejectLoanPayment('${p.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">Reject</button>
+                        ` : '<span class="text-xs text-slate-400">Processed</span>'}
+                    </td>
+                </tr>
+            `;
+        }).join('') : `<tr><td colspan="6" class="py-6 text-center text-xs text-slate-400">No member loan payment submissions yet.</td></tr>`;
+    }
 }
 
 export async function runMonthlyYieldCheck() {
@@ -848,6 +886,110 @@ export async function submitLoanPayment(event) {
 
     closeModal('payment-modal');
     showToast(`Payment of ${formatPHP(totalReceived)} posted!`, 'success');
+    await fetchAllPortalData();
+    renderAdminDashboard();
+}
+
+export async function approveLoanPayment(paymentId) {
+    const pay = (state.allLoanPayments || []).find(p => String(p.id) === String(paymentId));
+    if (!pay) {
+        showToast('Loan payment submission not found.', 'error');
+        return;
+    }
+    if (normStatus(pay.status) !== 'pending') {
+        showToast('This payment has already been processed.', 'info');
+        return;
+    }
+
+    const loan = state.allLoans.find(l => String(l.id) === String(pay.loan_id));
+    if (!loan) {
+        showToast('Linked loan record not found.', 'error');
+        return;
+    }
+
+    const kind = pay.payment_kind || 'installment';
+    const totalReceived = Number(pay.amount) || 0;
+    const interestPortion = Number(pay.interest_portion) || 0;
+    const payDate = toISODate(new Date());
+    const meta = parseLoanMeta(loan);
+    const prof = getProfileById(loan.user_id);
+
+    const principalReduction = Math.max(0, totalReceived - interestPortion);
+    const newPaid = (Number(loan.amount_paid) || 0) + totalReceived;
+    let newRemaining = Math.max(0, (Number(loan.remaining_balance) || 0) - (kind === 'balloon_interest' ? 0 : principalReduction));
+    if (kind === 'full_settlement') newRemaining = 0;
+
+    const newStatus = newRemaining <= 0.01 ? 'paid' : 'active';
+    let nextDue = loan.due_date || payDate;
+    if (newStatus === 'active') {
+        if (meta.loanType === 'balloon' || meta.frequency === 'monthly') nextDue = addMonths(nextDue, 1);
+        else if (meta.frequency === 'daily') nextDue = addDays(nextDue, 1);
+        else if (meta.frequency === 'weekly') nextDue = addDays(nextDue, 7);
+        else if (meta.frequency === 'bi-weekly') nextDue = addDays(nextDue, 14);
+    }
+
+    meta.interestEarned = (meta.interestEarned || 0) + interestPortion;
+    const updatedPurpose = buildLoanPurposeWithMeta(meta.cleanPurpose, meta);
+
+    const { error: payErr } = await supabaseClient
+        .from('loan_payments')
+        .update({ status: 'approved' })
+        .eq('id', pay.id);
+
+    if (payErr) {
+        console.error('[admin:approveLoanPayment:status]', payErr);
+        showToast(`Failed to approve payment: ${payErr.message}`, 'error');
+        return;
+    }
+
+    const { error: loanErr } = await supabaseClient.from('loans').update({
+        amount_paid: newPaid,
+        remaining_balance: newRemaining,
+        status: newStatus,
+        due_date: nextDue,
+        purpose: updatedPurpose
+    }).eq('id', loan.id);
+
+    if (loanErr) {
+        console.error('[admin:approveLoanPayment:loan]', loanErr);
+        showToast(`Payment marked approved, but loan update failed: ${loanErr.message}`, 'warning');
+        return;
+    }
+
+    await supabaseClient.from('business_cashflow').insert([{
+        type: 'in',
+        category: kind === 'balloon_interest' ? 'Loan Interest Collection' : 'Loan Repayment',
+        amount: totalReceived,
+        description: `${pay.reference_no || ''} Payment from ${meta.applicantName || prof.full_name} (${pay.payment_method || 'Cash'}) [Interest: ${interestPortion.toFixed(2)}]`.trim(),
+        entry_date: payDate
+    }]);
+
+    await supabaseClient.from('profiles')
+        .update({ credit_score: Math.min(850, (Number(prof.credit_score) || 650) + 5) })
+        .eq('id', prof.id);
+
+    showToast(`Loan payment (${pay.reference_no || formatPHP(totalReceived)}) approved and posted!`, 'success');
+    await fetchAllPortalData();
+    renderAdminDashboard();
+}
+
+export async function rejectLoanPayment(paymentId) {
+    const pay = (state.allLoanPayments || []).find(p => String(p.id) === String(paymentId));
+    if (!pay) return;
+    if (!confirm('Reject this member loan payment submission?')) return;
+
+    const { error } = await supabaseClient
+        .from('loan_payments')
+        .update({ status: 'rejected' })
+        .eq('id', pay.id);
+
+    if (error) {
+        console.error('[admin:rejectLoanPayment]', error);
+        showToast(`Reject failed: ${error.message}`, 'error');
+        return;
+    }
+
+    showToast('Loan payment submission rejected.', 'info');
     await fetchAllPortalData();
     renderAdminDashboard();
 }
@@ -1286,6 +1428,7 @@ export async function saveMemberEdits(event) {
 export function openRelinkMemberModal() {
     const allRecordUserIds = [...new Set([
         ...state.allLoans.map(l => l.user_id),
+        ...(state.allLoanPayments || []).map(p => p.user_id),
         ...state.allSavingsDeposits.map(d => d.user_id),
         ...state.allSavingsWithdrawals.map(w => w.user_id),
         ...state.allInvestments.map(i => i.user_id)
@@ -1320,6 +1463,7 @@ export async function executeRelinkMemberRecords(event) {
 
     const results = await Promise.all([
         supabaseClient.from('loans').update({ user_id: targetId }).eq('user_id', sourceId),
+        supabaseClient.from('loan_payments').update({ user_id: targetId }).eq('user_id', sourceId),
         supabaseClient.from('savings_deposits').update({ user_id: targetId }).eq('user_id', sourceId),
         supabaseClient.from('savings_withdrawals').update({ user_id: targetId }).eq('user_id', sourceId),
         supabaseClient.from('investments').update({ user_id: targetId }).eq('user_id', sourceId)
