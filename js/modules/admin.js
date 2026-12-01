@@ -20,6 +20,10 @@ import {
 import { fetchAllPortalData, getLoansForMember, getProfileById } from '../services/dataService.js';
 import { processAllInvestorAutoYields } from './investor.js';
 
+function normStatus(val) {
+    return String(val || 'pending').trim().toLowerCase();
+}
+
 export function switchAdminTab(tab) {
     const tabs = ['cashflow', 'members', 'loans', 'savings', 'deposits'];
     tabs.forEach(t => {
@@ -67,14 +71,16 @@ export function computeCashflowMetrics() {
         collectedInterest = loanMetaInterest;
     }
 
-    const expectedInterest = state.allLoans.filter(l => l.status === 'active').reduce((sum, l) => {
-        const meta = parseLoanMeta(l);
-        if (meta.loanType === 'balloon') {
-            return sum + ((Number(l.amount) || 0) * 0.07);
-        }
-        const unpaidInterest = Math.max(0, (Number(l.total_payable) || 0) - (Number(l.amount) || 0) - meta.interestEarned);
-        return sum + unpaidInterest;
-    }, 0);
+    const expectedInterest = state.allLoans
+        .filter(l => normStatus(l.status) === 'active')
+        .reduce((sum, l) => {
+            const meta = parseLoanMeta(l);
+            if (meta.loanType === 'balloon') {
+                return sum + ((Number(l.amount) || 0) * 0.07);
+            }
+            const unpaidInterest = Math.max(0, (Number(l.total_payable) || 0) - (Number(l.amount) || 0) - meta.interestEarned);
+            return sum + unpaidInterest;
+        }, 0);
 
     return {
         totalCashIn,
@@ -88,7 +94,10 @@ export function computeCashflowMetrics() {
 }
 
 export function checkUnsyncedLoanReleases() {
-    const disbursedLoans = state.allLoans.filter(l => l.status === 'active' || l.status === 'paid');
+    const disbursedLoans = state.allLoans.filter(l => {
+        const s = normStatus(l.status);
+        return s === 'active' || s === 'paid';
+    });
     const missingLoans = disbursedLoans.filter(loan => {
         const shortTag = `[Loan #${String(loan.id).slice(0, 8)}]`;
         return !state.allCashflow.some(cf => cf.type === 'out' && (cf.description || '').includes(shortTag));
@@ -186,14 +195,14 @@ export function renderAdminDashboard() {
     const metrics = computeCashflowMetrics();
 
     const activePrincipalOut = state.allLoans
-        .filter(l => l.status === 'active')
+        .filter(l => normStatus(l.status) === 'active')
         .reduce((s, l) => s + (Number(l.amount) || 0), 0);
     const totalMemberSavings = state.allProfiles.reduce((s, p) => s + (Number(p.savings_balance) || 0), 0);
 
-    const pendingLoans = state.allLoans.filter(l => l.status === 'pending').length;
-    const pendingSav = state.allSavingsDeposits.filter(d => d.status === 'pending').length +
-                       state.allSavingsWithdrawals.filter(w => w.status === 'pending').length;
-    const pendingInv = state.allInvestments.filter(i => i.status === 'pending').length;
+    const pendingLoans = state.allLoans.filter(l => normStatus(l.status) === 'pending').length;
+    const pendingSav = state.allSavingsDeposits.filter(d => normStatus(d.status) === 'pending').length +
+                       state.allSavingsWithdrawals.filter(w => normStatus(w.status) === 'pending').length;
+    const pendingInv = state.allInvestments.filter(i => normStatus(i.status) === 'pending').length;
 
     document.getElementById('admin-kpi-net-cash').textContent = formatPHP(metrics.netLiquidCash);
     document.getElementById('admin-kpi-disbursed').textContent = formatPHP(activePrincipalOut);
@@ -240,6 +249,7 @@ export function renderAdminDashboard() {
     renderMemberRiskTable();
     renderCashflowLedgerTable();
     renderAdminTables();
+    buildNotificationsFeed();
 }
 
 export function renderBusinessCashflowChart() {
@@ -291,10 +301,11 @@ export function renderBusinessCashflowChart() {
 }
 
 export function computeMemberRiskStats(memberId = 'all') {
-    const targetLoans = state.allLoans.filter(l =>
-        (l.status === 'active' || l.status === 'paid') &&
-        (memberId === 'all' || l.user_id === memberId)
-    );
+    const targetLoans = state.allLoans.filter(l => {
+        const s = normStatus(l.status);
+        return (s === 'active' || s === 'paid') &&
+            (memberId === 'all' || String(l.user_id) === String(memberId));
+    });
 
     let principalOut = 0;
     let principalRecovered = 0;
@@ -307,7 +318,7 @@ export function computeMemberRiskStats(memberId = 'all') {
         const paid = Number(l.amount_paid) || 0;
         const intPaid = meta.interestEarned;
         const prinPaid = Math.min(prin, Math.max(0, paid - intPaid));
-        const remPrin = l.status === 'paid' ? 0 : Math.max(0, prin - prinPaid);
+        const remPrin = normStatus(l.status) === 'paid' ? 0 : Math.max(0, prin - prinPaid);
 
         principalOut += prin;
         principalRecovered += prinPaid;
@@ -323,7 +334,14 @@ export function populateRiskMemberFilter() {
     const select = document.getElementById('risk-member-filter');
     if (!select) return;
     const currentVal = select.value || 'all';
-    const borrowerIds = [...new Set(state.allLoans.filter(l => l.status === 'active' || l.status === 'paid').map(l => l.user_id))];
+    const borrowerIds = [...new Set(
+        state.allLoans
+            .filter(l => {
+                const s = normStatus(l.status);
+                return s === 'active' || s === 'paid';
+            })
+            .map(l => l.user_id)
+    )];
 
     select.innerHTML = `<option value="all">All Members (Overall Loan Portfolio)</option>` +
         borrowerIds.map(uid => {
@@ -392,7 +410,14 @@ export function renderLoanRiskPieChart() {
 export function renderMemberRiskTable() {
     const tbody = document.getElementById('admin-member-risk-tbody');
     if (!tbody) return;
-    const borrowerIds = [...new Set(state.allLoans.filter(l => l.status === 'active' || l.status === 'paid').map(l => l.user_id))];
+    const borrowerIds = [...new Set(
+        state.allLoans
+            .filter(l => {
+                const s = normStatus(l.status);
+                return s === 'active' || s === 'paid';
+            })
+            .map(l => l.user_id)
+    )];
 
     if (!borrowerIds.length) {
         tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-xs text-slate-400">No disbursed member loans to analyze yet.</td></tr>`;
@@ -455,7 +480,10 @@ export async function submitManualCashflow(event) {
 
 export async function deleteCashflowEntry(id) {
     if (!confirm('Delete this cashflow ledger entry?')) return;
-    const { error } = await supabaseClient.from('business_cashflow').delete().eq('id', id);
+    const entry = state.allCashflow.find(c => String(c.id) === String(id));
+    const targetId = entry ? entry.id : id;
+
+    const { error } = await supabaseClient.from('business_cashflow').delete().eq('id', targetId);
     if (error) {
         console.error('[admin:deleteCashflowEntry]', error);
         showToast(`Delete failed: ${error.message}`, 'error');
@@ -513,8 +541,12 @@ export function renderAdminTables() {
 
     document.getElementById('admin-members-tbody').innerHTML = filteredMembers.length ? filteredMembers.map(m => {
         const memberLoans = getLoansForMember(m);
-        const activeBal = memberLoans.filter(l => l.status === 'active').reduce((s, l) => s + (Number(l.remaining_balance) || 0), 0);
-        const invCap = state.allInvestments.filter(i => i.user_id === m.id && i.status === 'active').reduce((s, i) => s + (Number(i.amount) || 0), 0) || (Number(m.invested_capital) || 0);
+        const activeBal = memberLoans
+            .filter(l => normStatus(l.status) === 'active')
+            .reduce((s, l) => s + (Number(l.remaining_balance) || 0), 0);
+        const invCap = state.allInvestments
+            .filter(i => String(i.user_id) === String(m.id) && normStatus(i.status) === 'active')
+            .reduce((s, i) => s + (Number(i.amount) || 0), 0) || (Number(m.invested_capital) || 0);
         return `
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2">
@@ -540,12 +572,13 @@ export function renderAdminTables() {
 
     // 2. Loans Table
     const loanFilter = document.getElementById('admin-loan-filter')?.value || 'all';
-    const filteredLoans = state.allLoans.filter(l => loanFilter === 'all' || l.status === loanFilter);
+    const filteredLoans = state.allLoans.filter(l => loanFilter === 'all' || normStatus(l.status) === loanFilter);
 
     document.getElementById('admin-loans-tbody').innerHTML = filteredLoans.length ? filteredLoans.map(l => {
         const prof = getProfileById(l.user_id);
         const meta = parseLoanMeta(l);
         const borrowerDisplay = meta.applicantName || prof.full_name;
+        const s = normStatus(l.status);
         return `
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2">
@@ -559,16 +592,16 @@ export function renderAdminTables() {
                 </td>
                 <td class="py-3 px-2 font-extrabold text-rose-600">${formatPHP(l.remaining_balance)}</td>
                 <td class="py-3 px-2 text-xs text-slate-600">${l.due_date ? formatDate(l.due_date) : 'Pending Release'}</td>
-                <td class="py-3 px-2">${getStatusBadge(l.status)}</td>
+                <td class="py-3 px-2">${getStatusBadge(s)}</td>
                 <td class="py-3 px-2 text-right whitespace-nowrap space-x-1">
                     <button onclick="openViewLoanDetailsModal('${l.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold" title="View Details">
                         <i class="fa-solid fa-eye"></i>
                     </button>
-                    ${l.status === 'pending' ? `
+                    ${s === 'pending' ? `
                         <button onclick="approveAndReleaseLoan('${l.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve</button>
                         <button onclick="rejectLoan('${l.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">Reject</button>
                     ` : ''}
-                    ${l.status === 'active' ? `
+                    ${s === 'active' ? `
                         <button onclick="openPaymentModal('${l.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Post Payment</button>
                     ` : ''}
                     <button onclick="openEditLoanModal('${l.id}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold" title="Edit Loan">
@@ -582,17 +615,18 @@ export function renderAdminTables() {
     // 3. Savings Deposits
     document.getElementById('admin-savings-deposits-tbody').innerHTML = state.allSavingsDeposits.length ? state.allSavingsDeposits.map(d => {
         const prof = getProfileById(d.user_id);
+        const s = normStatus(d.status);
         return `
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2 text-xs text-slate-500">${formatDate(d.created_at)}</td>
                 <td class="py-3 px-2 font-bold text-slate-900">${escapeHTML(prof.full_name)}</td>
                 <td class="py-3 px-2 text-xs text-slate-600">${escapeHTML(d.payment_method || 'Cash')} • ${escapeHTML(d.reference_no || '—')}</td>
                 <td class="py-3 px-2 text-right font-extrabold text-sky-700">${formatPHP(d.amount)}</td>
-                <td class="py-3 px-2">${getStatusBadge(d.status)}</td>
+                <td class="py-3 px-2">${getStatusBadge(s)}</td>
                 <td class="py-3 px-2 text-right whitespace-nowrap space-x-1">
-                    ${d.status === 'pending' ? `
+                    ${s === 'pending' ? `
                         <button onclick="approveSavingsDeposit('${d.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve</button>
-                        <button onclick="rejectSavingsDeposit('${d.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Reject</button>
+                        <button onclick="rejectSavingsDeposit('${d.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">Reject</button>
                     ` : '<span class="text-xs text-slate-400">Processed</span>'}
                 </td>
             </tr>
@@ -602,17 +636,18 @@ export function renderAdminTables() {
     // 4. Savings Withdrawals
     document.getElementById('admin-savings-withdrawals-tbody').innerHTML = state.allSavingsWithdrawals.length ? state.allSavingsWithdrawals.map(w => {
         const prof = getProfileById(w.user_id);
+        const s = normStatus(w.status);
         return `
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2 text-xs text-slate-500">${formatDate(w.created_at)}</td>
                 <td class="py-3 px-2 font-bold text-slate-900">${escapeHTML(prof.full_name)}</td>
                 <td class="py-3 px-2 text-xs text-slate-600">${escapeHTML(w.payout_method)} • ${escapeHTML(w.account_details || '—')}</td>
                 <td class="py-3 px-2 text-right font-extrabold text-amber-700">${formatPHP(w.amount)}</td>
-                <td class="py-3 px-2">${getStatusBadge(w.status)}</td>
+                <td class="py-3 px-2">${getStatusBadge(s)}</td>
                 <td class="py-3 px-2 text-right whitespace-nowrap space-x-1">
-                    ${w.status === 'pending' ? `
+                    ${s === 'pending' ? `
                         <button onclick="approveSavingsWithdrawal('${w.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Release Payout</button>
-                        <button onclick="rejectSavingsWithdrawal('${w.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Reject</button>
+                        <button onclick="rejectSavingsWithdrawal('${w.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">Reject</button>
                     ` : '<span class="text-xs text-slate-400">Processed</span>'}
                 </td>
             </tr>
@@ -623,6 +658,7 @@ export function renderAdminTables() {
     document.getElementById('admin-investments-tbody').innerHTML = state.allInvestments.length ? state.allInvestments.map(inv => {
         const prof = getProfileById(inv.user_id);
         const effDate = inv.approved_at || inv.created_at;
+        const s = normStatus(inv.status);
         return `
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2 font-bold text-slate-900">${escapeHTML(prof.full_name)}</td>
@@ -630,12 +666,15 @@ export function renderAdminTables() {
                 <td class="py-3 px-2 text-right font-extrabold text-slate-900">${formatPHP(inv.amount)}</td>
                 <td class="py-3 px-2 text-right font-bold text-emerald-600">${formatPHP((Number(inv.amount) || 0) * 0.01)}/mo</td>
                 <td class="py-3 px-2 text-xs text-amber-700 font-semibold">${formatDate(addMonths(effDate, 12))}</td>
-                <td class="py-3 px-2">${getStatusBadge(inv.status)}</td>
+                <td class="py-3 px-2">${getStatusBadge(s)}</td>
                 <td class="py-3 px-2 text-right whitespace-nowrap space-x-1">
-                    ${inv.status === 'pending' ? `
+                    ${s === 'pending' ? `
                         <button onclick="approveInvestment('${inv.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve</button>
-                        <button onclick="rejectInvestment('${inv.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Reject</button>
-                    ` : '<span class="text-xs text-slate-400">Active Lock</span>'}
+                        <button onclick="rejectInvestment('${inv.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">Reject</button>
+                    ` : ''}
+                    <button onclick="openEditInvestmentModal('${inv.id}')" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold" title="Edit Investment Amount">
+                        <i class="fa-solid fa-pen"></i> Edit
+                    </button>
                 </td>
             </tr>
         `;
@@ -647,8 +686,11 @@ export async function runMonthlyYieldCheck() {
 }
 
 export async function approveAndReleaseLoan(loanId) {
-    const loan = state.allLoans.find(l => l.id === loanId);
-    if (!loan) return;
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
+    if (!loan) {
+        showToast('Loan record not found. Please refresh.', 'error');
+        return;
+    }
     const meta = parseLoanMeta(loan);
     const prof = getProfileById(loan.user_id);
     const todayStr = toISODate(new Date());
@@ -662,14 +704,14 @@ export async function approveAndReleaseLoan(loanId) {
 
     const { error } = await supabaseClient.from('loans')
         .update({ status: 'active', due_date: nextDue })
-        .eq('id', loanId);
+        .eq('id', loan.id);
     if (error) {
         console.error('[admin:approveAndReleaseLoan]', error);
         showToast(`Approval error: ${error.message}`, 'error');
         return;
     }
 
-    await supabaseClient.from('business_cashflow').insert([{
+    const { error: cfErr } = await supabaseClient.from('business_cashflow').insert([{
         type: 'out',
         category: 'Loan Disbursement',
         amount: Number(loan.amount) || 0,
@@ -677,21 +719,36 @@ export async function approveAndReleaseLoan(loanId) {
         entry_date: todayStr
     }]);
 
-    showToast('Loan approved, due date scheduled, and deducted from Cash on Hand!', 'success');
+    if (cfErr) {
+        console.error('[admin:approveAndReleaseLoan:cashflow]', cfErr);
+        showToast(`Loan approved, but cashflow log failed: ${cfErr.message}`, 'warning');
+    } else {
+        showToast('Loan approved, due date scheduled, and deducted from Cash on Hand!', 'success');
+    }
+
     await fetchAllPortalData();
     renderAdminDashboard();
 }
 
 export async function rejectLoan(loanId) {
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
+    if (!loan) return;
     if (!confirm('Reject this loan application?')) return;
-    await supabaseClient.from('loans').update({ status: 'rejected' }).eq('id', loanId);
+
+    const { error } = await supabaseClient.from('loans').update({ status: 'rejected' }).eq('id', loan.id);
+    if (error) {
+        console.error('[admin:rejectLoan]', error);
+        showToast(`Reject failed: ${error.message}`, 'error');
+        return;
+    }
+
     showToast('Loan application rejected.', 'info');
     await fetchAllPortalData();
     renderAdminDashboard();
 }
 
 export function openPaymentModal(loanId) {
-    const loan = state.allLoans.find(l => l.id === loanId);
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
     if (!loan) return;
     const prof = getProfileById(loan.user_id);
     const meta = parseLoanMeta(loan);
@@ -709,7 +766,7 @@ export function openPaymentModal(loanId) {
 
 export function updatePaymentKindDefaults() {
     const loanId = document.getElementById('pm-loan-id').value;
-    const loan = state.allLoans.find(l => l.id === loanId);
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
     if (!loan) return;
 
     const kind = document.getElementById('pm-payment-kind').value;
@@ -736,7 +793,7 @@ export function updatePaymentKindDefaults() {
 export async function submitLoanPayment(event) {
     event.preventDefault();
     const loanId = document.getElementById('pm-loan-id').value;
-    const loan = state.allLoans.find(l => l.id === loanId);
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
     if (!loan) return;
 
     const kind = document.getElementById('pm-payment-kind').value;
@@ -769,7 +826,7 @@ export async function submitLoanPayment(event) {
         status: newStatus,
         due_date: nextDue,
         purpose: updatedPurpose
-    }).eq('id', loanId);
+    }).eq('id', loan.id);
 
     if (error) {
         console.error('[admin:submitLoanPayment]', error);
@@ -796,7 +853,7 @@ export async function submitLoanPayment(event) {
 }
 
 export function openEditLoanModal(loanId) {
-    const loan = state.allLoans.find(l => l.id === loanId);
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
     if (!loan) return;
     const meta = parseLoanMeta(loan);
     document.getElementById('el-id').value = loan.id;
@@ -805,14 +862,14 @@ export function openEditLoanModal(loanId) {
     document.getElementById('el-remaining').value = Number(loan.remaining_balance) || 0;
     document.getElementById('el-interest-earned').value = meta.interestEarned || 0;
     document.getElementById('el-due-date').value = loan.due_date || '';
-    document.getElementById('el-status').value = loan.status || 'active';
+    document.getElementById('el-status').value = normStatus(loan.status);
     openModal('edit-loan-modal');
 }
 
 export async function saveLoanEdits(event) {
     event.preventDefault();
     const id = document.getElementById('el-id').value;
-    const loan = state.allLoans.find(l => l.id === id);
+    const loan = state.allLoans.find(l => String(l.id) === String(id));
     if (!loan) return;
 
     const meta = parseLoanMeta(loan);
@@ -825,7 +882,7 @@ export async function saveLoanEdits(event) {
         due_date: document.getElementById('el-due-date').value || null,
         status: document.getElementById('el-status').value,
         purpose: buildLoanPurposeWithMeta(meta.cleanPurpose, meta)
-    }).eq('id', id);
+    }).eq('id', loan.id);
 
     if (error) {
         console.error('[admin:saveLoanEdits]', error);
@@ -840,14 +897,31 @@ export async function saveLoanEdits(event) {
 }
 
 export async function approveSavingsDeposit(depId) {
-    const dep = state.allSavingsDeposits.find(d => d.id === depId);
-    if (!dep) return;
+    const dep = state.allSavingsDeposits.find(d => String(d.id) === String(depId));
+    if (!dep) {
+        showToast('Savings deposit record not found. Please refresh.', 'error');
+        return;
+    }
     const prof = getProfileById(dep.user_id);
 
-    await supabaseClient.from('savings_deposits').update({ status: 'approved' }).eq('id', depId);
-    await supabaseClient.from('profiles')
+    const { error: depErr } = await supabaseClient
+        .from('savings_deposits')
+        .update({ status: 'approved' })
+        .eq('id', dep.id);
+    if (depErr) {
+        console.error('[admin:approveSavingsDeposit]', depErr);
+        showToast(`Approval failed: ${depErr.message}`, 'error');
+        return;
+    }
+
+    const { error: profErr } = await supabaseClient.from('profiles')
         .update({ savings_balance: (Number(prof.savings_balance) || 0) + (Number(dep.amount) || 0) })
         .eq('id', dep.user_id);
+    if (profErr) {
+        console.error('[admin:approveSavingsDeposit:profile]', profErr);
+        showToast(`Deposit approved, but savings balance update failed: ${profErr.message}`, 'warning');
+    }
+
     await supabaseClient.from('business_cashflow').insert([{
         type: 'in',
         category: 'Member Savings Deposit',
@@ -862,20 +936,52 @@ export async function approveSavingsDeposit(depId) {
 }
 
 export async function rejectSavingsDeposit(depId) {
-    await supabaseClient.from('savings_deposits').update({ status: 'rejected' }).eq('id', depId);
+    const dep = state.allSavingsDeposits.find(d => String(d.id) === String(depId));
+    if (!dep) return;
+
+    const { error } = await supabaseClient
+        .from('savings_deposits')
+        .update({ status: 'rejected' })
+        .eq('id', dep.id);
+    if (error) {
+        console.error('[admin:rejectSavingsDeposit]', error);
+        showToast(`Reject failed: ${error.message}`, 'error');
+        return;
+    }
+
     showToast('Savings deposit rejected.', 'info');
     await fetchAllPortalData();
     renderAdminDashboard();
 }
 
 export async function approveSavingsWithdrawal(witId) {
-    const wit = state.allSavingsWithdrawals.find(w => w.id === witId);
-    if (!wit) return;
+    const wit = state.allSavingsWithdrawals.find(w => String(w.id) === String(witId));
+    if (!wit) {
+        showToast('Withdrawal record not found. Please refresh.', 'error');
+        return;
+    }
     const prof = getProfileById(wit.user_id);
     const newSav = Math.max(0, (Number(prof.savings_balance) || 0) - (Number(wit.amount) || 0));
 
-    await supabaseClient.from('savings_withdrawals').update({ status: 'approved' }).eq('id', witId);
-    await supabaseClient.from('profiles').update({ savings_balance: newSav }).eq('id', wit.user_id);
+    const { error: witErr } = await supabaseClient
+        .from('savings_withdrawals')
+        .update({ status: 'approved' })
+        .eq('id', wit.id);
+    if (witErr) {
+        console.error('[admin:approveSavingsWithdrawal]', witErr);
+        showToast(`Withdrawal approval failed: ${witErr.message}`, 'error');
+        return;
+    }
+
+    const { error: profErr } = await supabaseClient
+        .from('profiles')
+        .update({ savings_balance: newSav })
+        .eq('id', wit.user_id);
+    if (profErr) {
+        console.error('[admin:approveSavingsWithdrawal:profile]', profErr);
+        showToast(`Withdrawal approved, but savings balance update failed: ${profErr.message}`, 'warning');
+    }
+
     await supabaseClient.from('business_cashflow').insert([{
         type: 'out',
         category: 'Savings Withdrawal Payout',
@@ -890,40 +996,182 @@ export async function approveSavingsWithdrawal(witId) {
 }
 
 export async function rejectSavingsWithdrawal(witId) {
-    await supabaseClient.from('savings_withdrawals').update({ status: 'rejected' }).eq('id', witId);
+    const wit = state.allSavingsWithdrawals.find(w => String(w.id) === String(witId));
+    if (!wit) return;
+
+    const { error } = await supabaseClient
+        .from('savings_withdrawals')
+        .update({ status: 'rejected' })
+        .eq('id', wit.id);
+    if (error) {
+        console.error('[admin:rejectSavingsWithdrawal]', error);
+        showToast(`Reject failed: ${error.message}`, 'error');
+        return;
+    }
+
     showToast('Withdrawal request rejected.', 'info');
     await fetchAllPortalData();
     renderAdminDashboard();
 }
 
+async function syncInvestorProfileCapital(userId) {
+    const { data: rows, error } = await supabaseClient
+        .from('investments')
+        .select('amount, status')
+        .eq('user_id', userId);
+
+    if (error) {
+        console.error('[admin:syncInvestorProfileCapital:fetch]', error);
+        return;
+    }
+
+    const totalActive = (rows || [])
+        .filter(r => normStatus(r.status) === 'active')
+        .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+    const { error: upErr } = await supabaseClient
+        .from('profiles')
+        .update({ invested_capital: totalActive })
+        .eq('id', userId);
+
+    if (upErr) {
+        console.error('[admin:syncInvestorProfileCapital:update]', upErr);
+        showToast(`Warning: Profile capital sync failed (${upErr.message})`, 'warning');
+    }
+}
+
 export async function approveInvestment(invId) {
-    const inv = state.allInvestments.find(i => i.id === invId);
-    if (!inv) return;
+    const inv = state.allInvestments.find(i => String(i.id) === String(invId));
+    if (!inv) {
+        showToast('Investment record not found. Please refresh.', 'error');
+        return;
+    }
     const prof = getProfileById(inv.user_id);
     const nowISO = new Date().toISOString();
 
-    await supabaseClient.from('investments')
+    const { error: invErr } = await supabaseClient
+        .from('investments')
         .update({ status: 'active', approved_at: nowISO, months_credited: 0 })
-        .eq('id', invId);
-    await supabaseClient.from('profiles')
-        .update({ invested_capital: (Number(prof.invested_capital) || 0) + (Number(inv.amount) || 0) })
-        .eq('id', inv.user_id);
-    await supabaseClient.from('business_cashflow').insert([{
+        .eq('id', inv.id);
+
+    if (invErr) {
+        console.error('[admin:approveInvestment]', invErr);
+        showToast(`Approval failed: ${invErr.message}`, 'error');
+        return;
+    }
+
+    await syncInvestorProfileCapital(inv.user_id);
+
+    const { error: cfErr } = await supabaseClient.from('business_cashflow').insert([{
         type: 'in',
         category: 'Investor Capital Inflow',
         amount: Number(inv.amount) || 0,
-        description: `1-Year Locked Investment from ${prof.full_name}`,
+        description: `[Inv #${inv.id}] 1-Year Locked Investment from ${prof.full_name}`,
         entry_date: toISODate(new Date())
     }]);
 
-    showToast('Investor capital approved (1-year lock started)!', 'success');
+    if (cfErr) {
+        console.error('[admin:approveInvestment:cashflow]', cfErr);
+        showToast(`Approved, but cashflow entry failed: ${cfErr.message}`, 'warning');
+    } else {
+        showToast('Investor capital approved (1-year lock started)!', 'success');
+    }
+
     await fetchAllPortalData();
     renderAdminDashboard();
 }
 
 export async function rejectInvestment(invId) {
-    await supabaseClient.from('investments').update({ status: 'rejected' }).eq('id', invId);
+    const inv = state.allInvestments.find(i => String(i.id) === String(invId));
+    if (!inv) return;
+
+    const { error } = await supabaseClient
+        .from('investments')
+        .update({ status: 'rejected' })
+        .eq('id', inv.id);
+
+    if (error) {
+        console.error('[admin:rejectInvestment]', error);
+        showToast(`Reject failed: ${error.message}`, 'error');
+        return;
+    }
+
+    await syncInvestorProfileCapital(inv.user_id);
     showToast('Investment request rejected.', 'info');
+    await fetchAllPortalData();
+    renderAdminDashboard();
+}
+
+export function openEditInvestmentModal(invId) {
+    const inv = state.allInvestments.find(i => String(i.id) === String(invId));
+    if (!inv) return;
+    const prof = getProfileById(inv.user_id);
+
+    document.getElementById('ei-id').value = inv.id;
+    document.getElementById('ei-investor-name').textContent = prof.full_name;
+    document.getElementById('ei-amount').value = Number(inv.amount) || 0;
+    document.getElementById('ei-ref').value = inv.reference_no || '';
+    document.getElementById('ei-approved-at').value = inv.approved_at
+        ? toISODate(new Date(inv.approved_at))
+        : toISODate(new Date(inv.created_at || Date.now()));
+    document.getElementById('ei-status').value = normStatus(inv.status);
+    openModal('edit-investment-modal');
+}
+
+export async function saveInvestmentEdits(event) {
+    event.preventDefault();
+    const id = document.getElementById('ei-id').value;
+    const inv = state.allInvestments.find(i => String(i.id) === String(id));
+    if (!inv) return;
+
+    const prof = getProfileById(inv.user_id);
+    const oldAmount = Number(inv.amount) || 0;
+    const oldStatus = normStatus(inv.status);
+
+    const newAmount = Number(document.getElementById('ei-amount').value) || 0;
+    const newRef = document.getElementById('ei-ref').value.trim();
+    const dateVal = document.getElementById('ei-approved-at').value;
+    const newStatus = normStatus(document.getElementById('ei-status').value);
+
+    const payload = {
+        amount: newAmount,
+        reference_no: newRef,
+        status: newStatus,
+        approved_at: newStatus === 'active'
+            ? (dateVal ? new Date(dateVal).toISOString() : (inv.approved_at || new Date().toISOString()))
+            : inv.approved_at
+    };
+
+    const { error } = await supabaseClient.from('investments').update(payload).eq('id', inv.id);
+    if (error) {
+        console.error('[admin:saveInvestmentEdits]', error);
+        showToast(`Failed to update investment: ${error.message}`, 'error');
+        return;
+    }
+
+    await syncInvestorProfileCapital(inv.user_id);
+
+    if (oldStatus !== 'active' && newStatus === 'active') {
+        await supabaseClient.from('business_cashflow').insert([{
+            type: 'in',
+            category: 'Investor Capital Inflow',
+            amount: newAmount,
+            description: `[Inv #${inv.id}] 1-Year Locked Investment from ${prof.full_name}`,
+            entry_date: dateVal || toISODate(new Date())
+        }]);
+    } else if (oldStatus === 'active' && newStatus === 'active' && Math.abs(newAmount - oldAmount) > 0.01) {
+        const diff = newAmount - oldAmount;
+        await supabaseClient.from('business_cashflow').insert([{
+            type: diff > 0 ? 'in' : 'out',
+            category: 'Investor Capital Adjustment',
+            amount: Math.abs(diff),
+            description: `[Inv #${inv.id}] Amount edited for ${prof.full_name} (${formatPHP(oldAmount)} → ${formatPHP(newAmount)})`,
+            entry_date: toISODate(new Date())
+        }]);
+    }
+
+    closeModal('edit-investment-modal');
+    showToast('Investment record updated!', 'success');
     await fetchAllPortalData();
     renderAdminDashboard();
 }
@@ -970,7 +1218,7 @@ export async function handleCreateMember(event) {
 
         const matchingOrphanLoans = state.allLoans.filter(l => {
             const meta = parseLoanMeta(l);
-            return l.user_id !== data.user.id &&
+            return String(l.user_id) !== String(data.user.id) &&
                 meta.applicantName &&
                 meta.applicantName.trim().toLowerCase() === fullName.toLowerCase();
         });
@@ -994,19 +1242,24 @@ export async function handleCreateMember(event) {
 
 export function openEditMemberModal(userId) {
     const prof = getProfileById(userId);
+    const activeInvSum = state.allInvestments
+        .filter(i => String(i.user_id) === String(prof.id) && normStatus(i.status) === 'active')
+        .reduce((s, i) => s + (Number(i.amount) || 0), 0);
+
     document.getElementById('em-id').value = prof.id;
     document.getElementById('em-name').value = prof.full_name || '';
     document.getElementById('em-role').value = prof.role || 'user';
     document.getElementById('em-score').value = prof.credit_score || 650;
     document.getElementById('em-limit').value = Number(prof.max_loan_limit) || 0;
     document.getElementById('em-savings').value = Number(prof.savings_balance) || 0;
-    document.getElementById('em-capital').value = Number(prof.invested_capital) || 0;
+    document.getElementById('em-capital').value = activeInvSum || Number(prof.invested_capital) || 0;
     openModal('edit-member-modal');
 }
 
 export async function saveMemberEdits(event) {
     event.preventDefault();
     const id = document.getElementById('em-id').value;
+    const newCapital = Number(document.getElementById('em-capital').value) || 0;
     const payload = {
         id,
         full_name: document.getElementById('em-name').value.trim(),
@@ -1014,7 +1267,7 @@ export async function saveMemberEdits(event) {
         credit_score: Number(document.getElementById('em-score').value) || 650,
         max_loan_limit: Number(document.getElementById('em-limit').value) || 0,
         savings_balance: Number(document.getElementById('em-savings').value) || 0,
-        invested_capital: Number(document.getElementById('em-capital').value) || 0
+        invested_capital: newCapital
     };
 
     const { error } = await supabaseClient.from('profiles').upsert([payload]);
@@ -1043,13 +1296,13 @@ export function openRelinkMemberModal() {
 
     srcSelect.innerHTML = allRecordUserIds.map(uid => {
         const prof = getProfileById(uid);
-        const loanCount = state.allLoans.filter(l => l.user_id === uid).length;
-        const savCount = state.allSavingsDeposits.filter(d => d.user_id === uid).length;
-        return `<option value="${uid}">${escapeHTML(prof.full_name)} [${uid.slice(0, 8)}] — ${loanCount} Loan(s), ${savCount} Deposit(s)</option>`;
+        const loanCount = state.allLoans.filter(l => String(l.user_id) === String(uid)).length;
+        const savCount = state.allSavingsDeposits.filter(d => String(d.user_id) === String(uid)).length;
+        return `<option value="${uid}">${escapeHTML(prof.full_name)} [${String(uid).slice(0, 8)}] — ${loanCount} Loan(s), ${savCount} Deposit(s)</option>`;
     }).join('');
 
     tgtSelect.innerHTML = state.allProfiles.map(p =>
-        `<option value="${p.id}">${escapeHTML(p.full_name)} (${escapeHTML(p.email || p.id.slice(0, 8))})</option>`
+        `<option value="${p.id}">${escapeHTML(p.full_name)} (${escapeHTML(p.email || String(p.id).slice(0, 8))})</option>`
     ).join('');
 
     openModal('relink-member-modal');
@@ -1060,17 +1313,24 @@ export async function executeRelinkMemberRecords(event) {
     const sourceId = document.getElementById('relink-source-id').value;
     const targetId = document.getElementById('relink-target-id').value;
 
-    if (!sourceId || !targetId || sourceId === targetId) {
+    if (!sourceId || !targetId || String(sourceId) === String(targetId)) {
         showToast('Please choose two different User IDs to re-link.', 'warning');
         return;
     }
 
-    await Promise.all([
+    const results = await Promise.all([
         supabaseClient.from('loans').update({ user_id: targetId }).eq('user_id', sourceId),
         supabaseClient.from('savings_deposits').update({ user_id: targetId }).eq('user_id', sourceId),
         supabaseClient.from('savings_withdrawals').update({ user_id: targetId }).eq('user_id', sourceId),
         supabaseClient.from('investments').update({ user_id: targetId }).eq('user_id', sourceId)
     ]);
+
+    const firstErr = results.find(r => r.error)?.error;
+    if (firstErr) {
+        console.error('[admin:executeRelinkMemberRecords]', firstErr);
+        showToast(`Re-link error: ${firstErr.message}`, 'error');
+        return;
+    }
 
     closeModal('relink-member-modal');
     showToast('All loan and savings records successfully re-linked to the active member account!', 'success');
@@ -1084,8 +1344,8 @@ export function openMemberSOAModal(userId = null) {
 
     const prof = getProfileById(targetId);
     const memberLoans = getLoansForMember(prof);
-    const memberDeps = state.allSavingsDeposits.filter(d => d.user_id === prof.id);
-    const memberInvs = state.allInvestments.filter(i => i.user_id === prof.id);
+    const memberDeps = state.allSavingsDeposits.filter(d => String(d.user_id) === String(prof.id));
+    const memberInvs = state.allInvestments.filter(i => String(i.user_id) === String(prof.id));
 
     const area = document.getElementById('soa-print-area');
     area.innerHTML = `
@@ -1096,7 +1356,7 @@ export function openMemberSOAModal(userId = null) {
             </div>
             <div class="text-right text-xs">
                 <div class="font-bold text-slate-800">Date Generated: ${formatDate(new Date())}</div>
-                <div class="text-slate-500">Account ID: ${escapeHTML(prof.id.slice(0, 8).toUpperCase())}</div>
+                <div class="text-slate-500">Account ID: ${escapeHTML(String(prof.id).slice(0, 8).toUpperCase())}</div>
             </div>
         </div>
 
@@ -1180,7 +1440,7 @@ export function openMemberSOAModal(userId = null) {
 }
 
 export function openViewLoanDetailsModal(loanId) {
-    const loan = state.allLoans.find(l => l.id === loanId);
+    const loan = state.allLoans.find(l => String(l.id) === String(loanId));
     if (!loan) return;
     const meta = parseLoanMeta(loan);
     const prof = getProfileById(loan.user_id);
