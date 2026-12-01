@@ -44,6 +44,7 @@ export async function fetchAllPortalData() {
         if (freshProfile) state.currentProfile = freshProfile;
     }
 }
+
 export async function autoRecoverMissingProfiles() {
     const knownIds = new Set(state.allProfiles.map(p => p.id));
     const orphanMap = new Map();
@@ -51,11 +52,11 @@ export async function autoRecoverMissingProfiles() {
     state.allLoans.forEach(l => {
         if (l.user_id && !knownIds.has(l.user_id)) {
             const meta = parseLoanMeta(l);
-            const extractedName = meta.applicantName || `Recovered Member (${l.user_id.slice(0, 6)})`;
+            const extractedName = meta.applicantName || `Recovered Member (${String(l.user_id).slice(0, 6)})`;
             if (!orphanMap.has(l.user_id)) {
                 orphanMap.set(l.user_id, {
                     id: l.user_id,
-                    email: `recovered-${l.user_id.slice(0, 6)}@bayanfund.local`,
+                    email: `recovered-${String(l.user_id).slice(0, 6)}@bayanfund.local`,
                     full_name: extractedName,
                     role: 'user',
                     credit_score: 650,
@@ -68,12 +69,17 @@ export async function autoRecoverMissingProfiles() {
         }
     });
 
-    [...state.allSavingsDeposits, ...state.allSavingsWithdrawals, ...state.allInvestments].forEach(rec => {
+    [
+        ...state.allSavingsDeposits,
+        ...state.allSavingsWithdrawals,
+        ...state.allInvestments,
+        ...(state.allLoanPayments || [])
+    ].forEach(rec => {
         if (rec.user_id && !knownIds.has(rec.user_id) && !orphanMap.has(rec.user_id)) {
             orphanMap.set(rec.user_id, {
                 id: rec.user_id,
-                email: `recovered-${rec.user_id.slice(0, 6)}@bayanfund.local`,
-                full_name: `Recovered Member (${rec.user_id.slice(0, 6)})`,
+                email: `recovered-${String(rec.user_id).slice(0, 6)}@bayanfund.local`,
+                full_name: `Recovered Member (${String(rec.user_id).slice(0, 6)})`,
                 role: 'user',
                 credit_score: 650,
                 max_loan_limit: 10000,
@@ -111,7 +117,7 @@ export function getLoansForMember(profile) {
     if (!profile) return [];
     const targetName = (profile.full_name || '').trim().toLowerCase();
     return state.allLoans.filter(loan => {
-        if (loan.user_id === profile.id) return true;
+        if (String(loan.user_id) === String(profile.id)) return true;
         if (targetName && targetName.length >= 3 && !targetName.startsWith('recovered member')) {
             const meta = parseLoanMeta(loan);
             const appName = (meta.applicantName || '').trim().toLowerCase();
