@@ -133,7 +133,7 @@ export async function syncMissingLoanReleasesToCashflow() {
             category: 'Loan Disbursement',
             amount: Number(loan.amount) || 0,
             description: `[Loan #${String(loan.id).slice(0, 8)}] Principal released to ${borrower}`,
-            entry_date: toISODate(new Date(loan.created_at || Date.now()))
+            entry_date: meta.appliedDate || toISODate(new Date(loan.created_at || Date.now()))
         };
     });
 
@@ -584,7 +584,7 @@ export function renderAdminTables() {
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2">
                     <div class="font-bold text-slate-900">${escapeHTML(borrowerDisplay)}</div>
-                    <div class="text-[11px] text-slate-500 capitalize">${meta.loanType} • ${escapeHTML(meta.cleanPurpose || '—')}</div>
+                    <div class="text-[11px] text-slate-500 capitalize">${meta.loanType} • Applied: ${formatDate(meta.appliedDate || l.created_at)} • ${escapeHTML(meta.cleanPurpose || '—')}</div>
                 </td>
                 <td class="py-3 px-2 font-extrabold text-slate-900">${formatPHP(l.amount)}</td>
                 <td class="py-3 px-2 text-xs">
@@ -732,12 +732,13 @@ export async function approveAndReleaseLoan(loanId) {
     const meta = parseLoanMeta(loan);
     const prof = getProfileById(loan.user_id);
     const todayStr = toISODate(new Date());
+    const baseDate = meta.appliedDate || todayStr;
 
-    let nextDue = addMonths(todayStr, 1);
+    let nextDue = addMonths(baseDate, 1);
     if (meta.loanType === 'amortized') {
-        if (meta.frequency === 'daily') nextDue = addDays(todayStr, 1);
-        else if (meta.frequency === 'weekly') nextDue = addDays(todayStr, 7);
-        else if (meta.frequency === 'bi-weekly') nextDue = addDays(todayStr, 14);
+        if (meta.frequency === 'daily') nextDue = addDays(baseDate, 1);
+        else if (meta.frequency === 'weekly') nextDue = addDays(baseDate, 7);
+        else if (meta.frequency === 'bi-weekly') nextDue = addDays(baseDate, 14);
     }
 
     const { error } = await supabaseClient.from('loans')
@@ -754,7 +755,7 @@ export async function approveAndReleaseLoan(loanId) {
         category: 'Loan Disbursement',
         amount: Number(loan.amount) || 0,
         description: `[Loan #${String(loan.id).slice(0, 8)}] Principal released to ${meta.applicantName || prof.full_name}`,
-        entry_date: todayStr
+        entry_date: baseDate
     }]);
 
     if (cfErr) {
@@ -1003,6 +1004,10 @@ export function openEditLoanModal(loanId) {
     document.getElementById('el-paid').value = Number(loan.amount_paid) || 0;
     document.getElementById('el-remaining').value = Number(loan.remaining_balance) || 0;
     document.getElementById('el-interest-earned').value = meta.interestEarned || 0;
+    const elApplied = document.getElementById('el-applied-date');
+    if (elApplied) {
+        elApplied.value = meta.appliedDate || (loan.created_at ? toISODate(new Date(loan.created_at)) : '');
+    }
     document.getElementById('el-due-date').value = loan.due_date || '';
     document.getElementById('el-status').value = normStatus(loan.status);
     openModal('edit-loan-modal');
@@ -1016,15 +1021,24 @@ export async function saveLoanEdits(event) {
 
     const meta = parseLoanMeta(loan);
     meta.interestEarned = Number(document.getElementById('el-interest-earned').value) || 0;
+    const appliedDate = document.getElementById('el-applied-date')?.value || '';
+    if (appliedDate) {
+        meta.appliedDate = appliedDate;
+    }
 
-    const { error } = await supabaseClient.from('loans').update({
+    const loanUpdates = {
         amount: Number(document.getElementById('el-amount').value) || 0,
         amount_paid: Number(document.getElementById('el-paid').value) || 0,
         remaining_balance: Number(document.getElementById('el-remaining').value) || 0,
         due_date: document.getElementById('el-due-date').value || null,
         status: document.getElementById('el-status').value,
         purpose: buildLoanPurposeWithMeta(meta.cleanPurpose, meta)
-    }).eq('id', loan.id);
+    };
+    if (appliedDate) {
+        loanUpdates.created_at = new Date(`${appliedDate}T12:00:00`).toISOString();
+    }
+
+    const { error } = await supabaseClient.from('loans').update(loanUpdates).eq('id', loan.id);
 
     if (error) {
         console.error('[admin:saveLoanEdits]', error);
@@ -1532,7 +1546,7 @@ export function openMemberSOAModal(userId = null) {
                         const meta = parseLoanMeta(l);
                         return `
                             <tr class="border-b">
-                                <td class="p-2">${formatDate(l.created_at)}</td>
+                                <td class="p-2">${formatDate(meta.appliedDate || l.created_at)}</td>
                                 <td class="p-2">${escapeHTML(meta.loanType.toUpperCase())} — ${escapeHTML(meta.cleanPurpose)}</td>
                                 <td class="p-2 text-right font-bold">${formatPHP(l.amount)}</td>
                                 <td class="p-2 text-right text-emerald-700">${formatPHP(l.amount_paid)}</td>
