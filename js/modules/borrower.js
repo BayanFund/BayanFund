@@ -473,6 +473,9 @@ export async function submitFinalLoanApplication(event) {
         amount: state.pendingLoanDraft.amount,
         term_months: state.pendingLoanDraft.termMonths,
         interest_rate: state.pendingLoanDraft.interestRate,
+        interest_amount: state.pendingLoanDraft.loanType === 'balloon'
+            ? Number((state.pendingLoanDraft.amount * 0.07).toFixed(2))
+            : Math.max(0, Number((state.pendingLoanDraft.totalPayable - state.pendingLoanDraft.amount).toFixed(2))),
         total_payable: state.pendingLoanDraft.totalPayable,
         amount_paid: 0,
         remaining_balance: state.pendingLoanDraft.totalPayable,
