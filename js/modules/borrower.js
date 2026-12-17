@@ -468,6 +468,7 @@ export async function submitFinalLoanApplication(event) {
     const payload = {
         user_id: state.currentProfile.id,
         applicant_name: fullName,
+        applicant_role: state.currentProfile.role || 'user',
         created_at: new Date(`${appliedDate}T12:00:00`).toISOString(),
         amount: state.pendingLoanDraft.amount,
         term_months: state.pendingLoanDraft.termMonths,
