@@ -9,7 +9,8 @@ import {
     getStatusBadge,
     openModal,
     parseLoanMeta,
-    showToast
+    showToast,
+    toISODate
 } from '../utils/helpers.js';
 import { fetchAllPortalData, getLoansForMember } from '../services/dataService.js';
 import { buildNotificationsFeed } from './notifications.js';
@@ -259,7 +260,7 @@ export function renderUserDashboard() {
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2">
                     <div class="font-bold text-slate-800">${escapeHTML(meta.cleanPurpose || 'Balloon Loan')}</div>
-                    <div class="text-[11px] text-slate-400">Applied: ${formatDate(l.created_at)}</div>
+                    <div class="text-[11px] text-slate-400">Applied: ${formatDate(meta.appliedDate || l.created_at)}</div>
                 </td>
                 <td class="py-3 px-2 font-extrabold text-slate-900">${formatPHP(l.amount)}</td>
                 <td class="py-3 px-2 font-bold text-amber-600">${formatPHP(monthlyInt)}/mo</td>
@@ -301,7 +302,7 @@ export function renderUserDashboard() {
             <tr class="hover:bg-slate-50">
                 <td class="py-3 px-2">
                     <div class="font-bold text-slate-800">${typeLabel}</div>
-                    <div class="text-[11px] text-slate-400">${formatDate(l.created_at)}</div>
+                    <div class="text-[11px] text-slate-400">Applied: ${formatDate(meta.appliedDate || l.created_at)}</div>
                 </td>
                 <td class="py-3 px-2 text-xs text-slate-700">${escapeHTML(meta.cleanPurpose || '—')}</td>
                 <td class="py-3 px-2 font-bold text-slate-900">${formatPHP(l.amount)}</td>
@@ -431,6 +432,8 @@ export function proceedToLoanForm(event, source) {
     document.getElementById('lf-summary-amount').textContent = formatPHP(amount);
     document.getElementById('lf-summary-terms').textContent = summaryTerms;
     document.getElementById('lf-fullname').value = state.currentProfile.full_name || '';
+    const appliedInput = document.getElementById('lf-applied-date');
+    if (appliedInput) appliedInput.value = toISODate(new Date());
     openModal('loan-form-modal');
 }
 
@@ -448,6 +451,7 @@ export async function submitFinalLoanApplication(event) {
     const occupation = document.getElementById('lf-occupation').value.trim();
     const disbursement = document.getElementById('lf-disbursement').value;
     const cleanPurpose = document.getElementById('lf-purpose').value.trim();
+    const appliedDate = document.getElementById('lf-applied-date')?.value || toISODate(new Date());
 
     const packedPurpose = buildLoanPurposeWithMeta(cleanPurpose, {
         loanType: state.pendingLoanDraft.loanType,
@@ -457,12 +461,14 @@ export async function submitFinalLoanApplication(event) {
         address,
         occupation,
         disbursement,
+        appliedDate,
         interestEarned: 0
     });
 
     const payload = {
         user_id: state.currentProfile.id,
         applicant_name: fullName,
+        created_at: new Date(`${appliedDate}T12:00:00`).toISOString(),
         amount: state.pendingLoanDraft.amount,
         term_months: state.pendingLoanDraft.termMonths,
         interest_rate: state.pendingLoanDraft.interestRate,
