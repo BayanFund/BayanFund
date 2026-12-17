@@ -130,6 +130,7 @@ export async function syncMissingLoanReleasesToCashflow() {
         const borrower = meta.applicantName || prof.full_name || 'Member';
         return {
             type: 'out',
+            entry_type: 'out',
             category: 'Loan Disbursement',
             amount: Number(loan.amount) || 0,
             description: `[Loan #${String(loan.id).slice(0, 8)}] Principal released to ${borrower}`,
@@ -171,6 +172,7 @@ export async function submitCashReconciliation(event) {
 
     const entry = {
         type: diff > 0 ? 'in' : 'out',
+        entry_type: diff > 0 ? 'in' : 'out',
         category: 'Cash Reconciliation Adjustment',
         amount: Math.abs(diff),
         description: reason,
@@ -463,7 +465,7 @@ export async function submitManualCashflow(event) {
     if (amount <= 0) return;
 
     const { error } = await supabaseClient.from('business_cashflow').insert([{
-        type, category, amount, entry_date, description
+        type, entry_type: type, category, amount, entry_date, description
     }]);
 
     if (error) {
@@ -752,6 +754,7 @@ export async function approveAndReleaseLoan(loanId) {
 
     const { error: cfErr } = await supabaseClient.from('business_cashflow').insert([{
         type: 'out',
+        entry_type: 'out',
         category: 'Loan Disbursement',
         amount: Number(loan.amount) || 0,
         description: `[Loan #${String(loan.id).slice(0, 8)}] Principal released to ${meta.applicantName || prof.full_name}`,
@@ -875,6 +878,7 @@ export async function submitLoanPayment(event) {
 
     await supabaseClient.from('business_cashflow').insert([{
         type: 'in',
+        entry_type: 'in',
         category: kind === 'balloon_interest' ? 'Loan Interest Collection' : 'Loan Repayment',
         amount: totalReceived,
         description: `Payment from ${meta.applicantName || prof.full_name} [Interest: ${interestPortion.toFixed(2)}]`,
@@ -959,6 +963,7 @@ export async function approveLoanPayment(paymentId) {
 
     await supabaseClient.from('business_cashflow').insert([{
         type: 'in',
+        entry_type: 'in',
         category: kind === 'balloon_interest' ? 'Loan Interest Collection' : 'Loan Repayment',
         amount: totalReceived,
         description: `${pay.reference_no || ''} Payment from ${meta.applicantName || prof.full_name} (${pay.payment_method || 'Cash'}) [Interest: ${interestPortion.toFixed(2)}]`.trim(),
@@ -1080,6 +1085,7 @@ export async function approveSavingsDeposit(depId) {
 
     await supabaseClient.from('business_cashflow').insert([{
         type: 'in',
+        entry_type: 'in',
         category: 'Member Savings Deposit',
         amount: Number(dep.amount) || 0,
         description: `Savings deposit by ${prof.full_name} (${dep.payment_method || 'Cash'})`,
@@ -1140,6 +1146,7 @@ export async function approveSavingsWithdrawal(witId) {
 
     await supabaseClient.from('business_cashflow').insert([{
         type: 'out',
+        entry_type: 'out',
         category: 'Savings Withdrawal Payout',
         amount: Number(wit.amount) || 0,
         description: `Withdrawal released to ${prof.full_name} (${wit.payout_method})`,
@@ -1220,6 +1227,7 @@ export async function approveInvestment(invId) {
 
     const { error: cfErr } = await supabaseClient.from('business_cashflow').insert([{
         type: 'in',
+        entry_type: 'in',
         category: 'Investor Capital Inflow',
         amount: Number(inv.amount) || 0,
         description: `[Inv #${inv.id}] 1-Year Locked Investment from ${prof.full_name}`,
@@ -1310,6 +1318,7 @@ export async function saveInvestmentEdits(event) {
     if (oldStatus !== 'active' && newStatus === 'active') {
         await supabaseClient.from('business_cashflow').insert([{
             type: 'in',
+            entry_type: 'in',
             category: 'Investor Capital Inflow',
             amount: newAmount,
             description: `[Inv #${inv.id}] 1-Year Locked Investment from ${prof.full_name}`,
@@ -1319,6 +1328,7 @@ export async function saveInvestmentEdits(event) {
         const diff = newAmount - oldAmount;
         await supabaseClient.from('business_cashflow').insert([{
             type: diff > 0 ? 'in' : 'out',
+            entry_type: diff > 0 ? 'in' : 'out',
             category: 'Investor Capital Adjustment',
             amount: Math.abs(diff),
             description: `[Inv #${inv.id}] Amount edited for ${prof.full_name} (${formatPHP(oldAmount)} → ${formatPHP(newAmount)})`,
