@@ -97,6 +97,7 @@ export function parseLoanMeta(loan) {
         address: loan.address || '',
         occupation: loan.occupation || '',
         disbursement: loan.disbursement_method || 'Cash Pickup',
+        appliedDate: loan.applied_date || '',
         interestEarned: Number(loan.interest_earned) || 0
     };
 
