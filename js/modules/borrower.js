@@ -477,6 +477,7 @@ export async function submitFinalLoanApplication(event) {
             ? Number((state.pendingLoanDraft.amount * 0.07).toFixed(2))
             : Math.max(0, Number((state.pendingLoanDraft.totalPayable - state.pendingLoanDraft.amount).toFixed(2))),
         total_payable: state.pendingLoanDraft.totalPayable,
+        total_due: state.pendingLoanDraft.totalPayable,
         amount_paid: 0,
         remaining_balance: state.pendingLoanDraft.totalPayable,
         status: 'pending',
